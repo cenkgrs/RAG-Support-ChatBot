@@ -14,7 +14,7 @@ from openai import OpenAIError
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from llm import CHAT_MODEL, CHAT_OPTIONS, PROVIDER, client, get_embeddings
+from llm import CHAT_MODEL, CHAT_MODELS, PROVIDER, complete, get_embeddings
 from search import get_index
 from tools import TOOLS, run_tool
 
@@ -100,7 +100,10 @@ def chat_endpoint(req: ChatRequest):
 
 
 def answer(history, user_key):
-    context = retrieve(prep_query(history), top_k=3)
+    model, query = prep_query(history)
+    context = retrieve(query, top_k=3)
+    # Az önce yanıt veren modelle başla, yoğun olanı tekrar bekleme
+    models = [model, *(m for m in CHAT_MODELS if m != model)]
     messages = [
         {
             "role": "system",
@@ -114,15 +117,15 @@ def answer(history, user_key):
     ]
 
     for round_no in range(MAX_TOOL_ROUNDS + 1):
-        response = client.chat.completions.create(
-            model=CHAT_MODEL,
+        model, msg = complete(
+            models,
             messages=messages,
-            **CHAT_OPTIONS,
             tools=TOOLS,
             # Son turda araç kapalı, böylece mutlaka metin yanıtı gelir
             tool_choice="auto" if round_no < MAX_TOOL_ROUNDS else "none",
         )
-        msg = response.choices[0].message
+        # Araç çağrısının imzası modele özeldir, konuşmanın ortasında model değişmez
+        models = [model]
         if not msg.tool_calls:
             break
 
@@ -144,12 +147,11 @@ def answer(history, user_key):
 
 
 def prep_query(history):
-    response = client.chat.completions.create(
-        model=CHAT_MODEL,
+    model, msg = complete(
+        CHAT_MODELS,
         messages=[{"role": "system", "content": SEARCH_PROMPT}, *history],
-        **CHAT_OPTIONS,
     )
-    return (response.choices[0].message.content or "").strip() or history[-1]["content"]
+    return model, (msg.content or "").strip() or history[-1]["content"]
 
 
 def retrieve(query, top_k=3):

@@ -3,12 +3,14 @@ import io
 import json
 from types import SimpleNamespace as NS
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from openai import OpenAIError
+from openai import InternalServerError, OpenAIError
 from openai.types.chat import ChatCompletionMessage
 from PIL import Image
 
+import llm
 import main
 import tools
 from search import get_index
@@ -44,7 +46,7 @@ def tool(name, **args):
 
 def ask(monkeypatch, *replies, messages=None):
     fake = FakeOpenAI(*replies)
-    monkeypatch.setattr(main, "client", fake)
+    monkeypatch.setattr(llm, "client", fake)
     monkeypatch.setattr(main, "get_embeddings", lambda texts: [get_index().items[0]["embedding"]])
     body = {"userKey": "u1", "messages": messages or [{"role": "user", "content": "merhaba"}]}
     return api.post("/chat", json=body), fake
@@ -125,9 +127,28 @@ def test_client_cannot_send_system_messages():
 def test_openai_failure_is_a_502(monkeypatch):
     def fail(**kwargs):
         raise OpenAIError("down")
-    monkeypatch.setattr(main, "client", NS(chat=NS(completions=NS(create=fail))))
+    monkeypatch.setattr(llm, "client", NS(chat=NS(completions=NS(create=fail))))
     res = api.post("/chat", json={"userKey": "u", "messages": [{"role": "user", "content": "a"}]})
     assert res.status_code == 502
+
+
+def test_busy_model_falls_back_and_stays(monkeypatch):
+    monkeypatch.setattr(main, "CHAT_MODELS", ["yogun", "yedek"])
+    fake = FakeOpenAI(tool("add_to_cart", product_id="yok", quantity=1), text("ok"))
+    used = []
+
+    def create(**kwargs):
+        used.append(kwargs["model"])
+        if kwargs["model"] == "yogun":
+            res = httpx.Response(503, request=httpx.Request("POST", "http://test"))
+            raise InternalServerError("yoğun", response=res, body=None)
+        return fake.create(**kwargs)
+
+    monkeypatch.setattr(llm, "client", NS(chat=NS(completions=NS(create=create))))
+    monkeypatch.setattr(main, "get_embeddings", lambda texts: [get_index().items[0]["embedding"]])
+    res = api.post("/chat", json={"userKey": "u", "messages": [{"role": "user", "content": "a"}]})
+    assert res.json()["reply"] == "ok"
+    assert used == ["yogun", "yedek", "yedek", "yedek"]
 
 
 def test_upload_accepts_images_only(monkeypatch, tmp_path):

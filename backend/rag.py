@@ -3,10 +3,24 @@ from docx import Document
 import numpy as np
 import pickle
 import json
+import time
+
+from openai import RateLimitError
 
 from llm import BASE_DIR, DB_PATH, EMBEDDING_MODEL, get_embeddings
 
-BATCH_SIZE = 50
+BATCH_SIZE = 15  # Gemini ücretsiz planında dakikalık token sınırına takılmamak için küçük
+
+
+def embed_batch(texts):
+    for attempt in range(5):
+        try:
+            return get_embeddings(texts)
+        except RateLimitError:
+            if attempt == 4:
+                raise
+            print("Dakikalık kullanım sınırı doldu, 60 saniye bekleniyor...")
+            time.sleep(60)
 
 # Dökümanları okuma | docx veya jsonl
 def read_docx(file_path):
@@ -62,7 +76,7 @@ def process_documents(folder_path):
     # Embedding'leri toplu al ve her kayda ekle
     for start in range(0, len(vector_db), BATCH_SIZE):
         batch = vector_db[start:start + BATCH_SIZE]
-        for item, emb in zip(batch, get_embeddings([item["text"] for item in batch]), strict=True):
+        for item, emb in zip(batch, embed_batch([item["text"] for item in batch]), strict=True):
             item["embedding"] = np.array(emb, dtype=np.float32)
 
     # Kaydetmek için
