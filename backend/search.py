@@ -11,7 +11,8 @@ class ProductIndex:
 
     def __init__(self, items):
         self.items = items
-        self.ids = {item["id"] for item in items}
+        # Sepete eklenebilen ürün ve seçenek numaraları
+        self.product_ids = {v for item in items for v in item.get("metadata", {}).get("variants", [])}
         matrix = np.array([item["embedding"] for item in items], dtype=float)
         self.matrix = matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
 
@@ -24,6 +25,6 @@ class ProductIndex:
 @lru_cache(maxsize=1)
 def get_index():
     if not DB_PATH.exists():
-        raise RuntimeError(f"{DB_PATH.name} bulunamadı. Önce `python rag.py` çalıştır.")
+        raise RuntimeError(f"{DB_PATH.name} bulunamadı. Önce `python crawlstore.py`, sonra `python rag.py` çalıştır.")
     with open(DB_PATH, "rb") as f:
         return ProductIndex(pickle.load(f))

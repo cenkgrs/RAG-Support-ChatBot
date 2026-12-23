@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 
 import httpx
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from openai import InternalServerError, OpenAIError
 from openai.types.chat import ChatCompletionMessage
@@ -16,6 +17,15 @@ import tools
 from search import get_index
 
 api = TestClient(main.app)
+
+
+@pytest.fixture(autouse=True)
+def shop(monkeypatch):
+    """Mağazanın anlık durumu: ID -> stokta mı. Listede olmayan satıştan kalkmıştır."""
+    stock = {"20": True, "21": False}
+    monkeypatch.setattr(tools.store, "fetch_variant", lambda pid: {
+        "id": pid, "name": "Kloş Elbise", "option": "Kırmızı", "price": 799.9, "in_stock": stock[pid],
+    } if pid in stock else None)
 
 
 class FakeOpenAI:
@@ -58,20 +68,20 @@ def tool_result(fake):
 
 def test_search_returns_the_closest_product():
     index = get_index()
-    for item in index.items[:5]:
+    for item in index.items:
         assert index.search(item["embedding"], 1)[0]["text"] == item["text"]
 
 
 def test_model_sees_product_ids(monkeypatch):
     res, fake = ask(monkeypatch, text("Merhaba"))
     assert res.json() == {"reply": "Merhaba"}
-    assert f"Ürün ID: {get_index().items[0]['id']}" in fake.calls[1]["messages"][0]["content"]
+    assert "Ürün ID: 21" in fake.calls[1]["messages"][0]["content"]
 
 
 def test_add_to_cart_sends_the_real_product(monkeypatch):
     sent = []
     monkeypatch.setattr(tools, "addToCart", lambda d: sent.append(d) or {"status": True, "message": "ok"})
-    pid = get_index().items[0]["id"]
+    pid = "20"
     res, fake = ask(monkeypatch, tool("add_to_cart", product_id=pid, quantity=2), text("Eklendi"))
     assert sent == [{"userKey": "u1", "productId": pid, "quantity": 2}]
     assert tool_result(fake)["status"] is True
@@ -80,11 +90,28 @@ def test_add_to_cart_sends_the_real_product(monkeypatch):
 
 @pytest.mark.parametrize("args", [
     {"product_id": "uydurma", "quantity": 1},
-    {"product_id": get_index().items[0]["id"], "quantity": 0},
+    {"product_id": "20", "quantity": 0},
+    {"product_id": "21", "quantity": 1},  # tükendi
+    {"product_id": "5", "quantity": 1},   # satıştan kalktı,
 ])
 def test_invalid_cart_requests_never_reach_the_store(monkeypatch, args):
     monkeypatch.setattr(tools, "addToCart", lambda d: pytest.fail("mağaza çağrıldı"))
     _, fake = ask(monkeypatch, tool("add_to_cart", **args), text("Hangi ürün?"))
+    assert tool_result(fake)["status"] is False
+
+
+def test_stock_comes_from_the_store(monkeypatch):
+    _, fake = ask(monkeypatch, tool("check_stock", product_ids=["20", "21", "5", "uydurma"]), text("ok"))
+    assert [(p["product_id"], p["in_stock"]) for p in tool_result(fake)["products"]] == [
+        ("20", True), ("21", False), ("5", False)]
+
+
+def test_unreachable_store_is_reported(monkeypatch):
+    def fail(pid):
+        raise requests.ConnectionError
+    monkeypatch.setattr(tools.store, "fetch_variant", fail)
+    monkeypatch.setattr(tools, "addToCart", lambda d: pytest.fail("mağaza çağrıldı"))
+    _, fake = ask(monkeypatch, tool("add_to_cart", product_id="20", quantity=1), text("ok"))
     assert tool_result(fake)["status"] is False
 
 

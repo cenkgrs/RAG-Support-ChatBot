@@ -56,10 +56,9 @@ SYSTEM_PROMPT = (
     "Ürün bilgisi verirken ürün resmini de göster. "
     "Fiyat, stok, kargo, iade koşulu gibi bilgileri yalnızca sana verilen kaynaklarda varsa söyle. "
     "Kaynaklarda yoksa uydurma, bilmediğini belirt ve müşteri hizmetlerine yönlendir. "
-    # Ürün verisinde stok bilgisi yok, stok bağlanınca bu kural kaldırılmalı
-    "Anlık stok bilgin yok. Bir ürünün stokta olduğunu ya da tükendiğini söyleme, "
-    "'stoklarımızda bulunmaktadır' gibi ifadeler kullanma. Ürün kaynaklarda varsa "
-    "'bu ürünü satıyoruz' de, stok sorulursa ürün sayfasından bakılmasını öner. "
+    "Bir ürünün stokta olduğunu ya da tükendiğini yalnızca check_stock aracının sonucuna göre söyle, "
+    "aracı çağırmadıysan stoktan hiç söz etme. "
+    "Ürünü tanıtırken renk ve beden seçeneklerini kısaca say. "
     "Ürün ID değerlerini kullanıcıya gösterme. "
     "Bir işlemin yapıldığını yalnızca ilgili araç başarılı sonuç döndürdüyse söyle."
 )
@@ -105,7 +104,7 @@ def chat_endpoint(req: ChatRequest):
 
 def answer(history, user_key):
     model, query = prep_query(history)
-    context = retrieve(query, top_k=3)
+    context = retrieve(query, top_k=5)
     # Az önce yanıt veren modelle başla, yoğun olanı tekrar bekleme
     models = [model, *(m for m in CHAT_MODELS if m != model)]
     messages = [
@@ -158,10 +157,9 @@ def prep_query(history):
     return model, (msg.content or "").strip() or history[-1]["content"]
 
 
-def retrieve(query, top_k=3):
+def retrieve(query, top_k):
     items = get_index().search(get_embeddings([query])[0], top_k)
-    # Sepete ekleme aracı bu ID'yi kullanır
-    return [f"Ürün ID: {item['id']}\n{item['text']}" for item in items]
+    return [item["text"] for item in items]
 
 
 @app.post("/upload-image")

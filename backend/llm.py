@@ -27,7 +27,7 @@ if os.getenv("GEMINI_API_KEY"):
     FALLBACK_MODELS = ["gemini-3.8-flash"]
     CHAT_OPTIONS = {"reasoning_effort": "low"}
     EMBEDDING_MODEL = "gemini-embedding-001"
-    DB_PATH = BASE_DIR / "evia_vector_db.gemini.pkl"
+    DB_PATH = BASE_DIR / "store_vector_db.gemini.pkl"
 else:
     PROVIDER = "openai"
     client = OpenAI(api_key=os.getenv("OPENAI_KEY"), timeout=30)
@@ -35,7 +35,7 @@ else:
     FALLBACK_MODELS = []
     CHAT_OPTIONS = {"temperature": 0}
     EMBEDDING_MODEL = "text-embedding-3-small"
-    DB_PATH = BASE_DIR / "evia_vector_db.pkl"
+    DB_PATH = BASE_DIR / "store_vector_db.openai.pkl"
 
 
 CHAT_MODELS = [CHAT_MODEL, *(m for m in FALLBACK_MODELS if m != CHAT_MODEL)]

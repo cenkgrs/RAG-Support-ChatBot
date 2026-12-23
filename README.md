@@ -28,11 +28,14 @@ Frontend 5173, Backend 8000 port da açılır
 # Ayarlar
 `backend/.env.example` dosyasını `backend/.env`, `frontend/.env.example` dosyasını `frontend/.env` olarak kopyala ve `GEMINI_API_KEY` ya da `OPENAI_KEY` değerini gir. İkisi de varsa Gemini kullanılır.
 
-Her sağlayıcının ürün veritabanı ayrıdır. Dosyası yoksa ya da `backend/data` değiştiyse yeniden oluştur:
+# Ürün verisi
+Bot, ürünleri ve bilgi sayfalarını (SSS, iade, iletişim, sözleşmeler) `STORE_URL` adresindeki mağazadan alır. İlk kurulumda ve mağazada ürün veya metin değişince çalıştır:
 ```
 cd backend
+python crawlstore.py
 python rag.py
 ```
+Stok ve sepete eklenen ürünün durumu her seferinde mağazadan anlık okunur.
 
 Yayına alırken:
 - `ALLOWED_ORIGINS` (backend): chatbot arayüzünün yayınlandığı adres

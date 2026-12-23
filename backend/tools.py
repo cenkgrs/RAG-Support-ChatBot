@@ -1,10 +1,37 @@
 import json
+import logging
 
+import requests
+
+import store
 from search import get_index
 from utils.addToCartRequest import addToCart
 from utils.refundRequest import returnOrderApi
 
+logger = logging.getLogger("uvicorn.error")
+
 TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "check_stock",
+            "description": (
+                "Ürün seçeneklerinin o anki stok ve fiyat bilgisini mağazadan alır. "
+                "Kullanıcı stok sorarsa ya da belirli bir renk veya beden isterse çağır."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "product_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Ürün bilgisindeki 'Ürün ID' değerleri, en fazla 12",
+                    },
+                },
+                "required": ["product_ids"],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -28,7 +55,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "add_to_cart",
-            "description": "Kullanıcının istediği ürünü sepete ekler.",
+            "description": (
+                "Kullanıcının istediği ürünü sepete ekler. Ürünün birden fazla rengi veya bedeni varsa "
+                "kullanıcı seçmeden çağırma, önce hangisini istediğini sor."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -70,20 +100,44 @@ def _initiate_return(args, user_key):
     }
 
 
+def _check_stock(args, user_key):
+    ids = [str(i) for i in args.get("product_ids") or [] if str(i) in get_index().product_ids][:12]
+    if not ids:
+        return {"status": False, "message": "Bu ID ile ürün yok."}
+    products = []
+    for product_id in ids:
+        variant = store.fetch_variant(product_id)
+        if variant:
+            products.append({
+                "product_id": product_id,
+                "name": variant["name"],
+                "option": variant["option"],
+                "price": store.format_price(variant["price"]),
+                "in_stock": variant["in_stock"],
+            })
+        else:
+            products.append({"product_id": product_id, "in_stock": False, "message": "Artık satışta değil"})
+    return {"status": True, "products": products}
+
+
 def _add_to_cart(args, user_key):
-    product_id = args.get("product_id")
+    product_id = str(args.get("product_id"))
     quantity = args.get("quantity")
     # Modelin uydurduğu bir ID mağazaya gitmesin
-    if product_id not in get_index().ids:
+    if product_id not in get_index().product_ids:
         return {"status": False, "message": "Bu ID ile ürün yok. Hangi ürünü istediğini kullanıcıya sor."}
     if not isinstance(quantity, int) or quantity < 1:
         return {"status": False, "message": "Adet geçersiz, kullanıcıya sor."}
 
+    variant = store.fetch_variant(product_id)
+    if not variant or not variant["in_stock"]:
+        return {"status": False, "message": "Bu seçenek şu anda stokta yok."}
+
     result = addToCart({"userKey": user_key, "productId": product_id, "quantity": quantity})
-    return {"status": result["status"], "message": result["message"]}
+    return {"status": result["status"], "message": result["message"], "product": variant["name"], "option": variant["option"]}
 
 
-HANDLERS = {"initiate_return": _initiate_return, "add_to_cart": _add_to_cart}
+HANDLERS = {"check_stock": _check_stock, "initiate_return": _initiate_return, "add_to_cart": _add_to_cart}
 
 
 def run_tool(name, raw_arguments, user_key):
@@ -96,5 +150,9 @@ def run_tool(name, raw_arguments, user_key):
     if handler is None or not isinstance(args, dict):
         result = {"status": False, "message": "İşlem yapılamadı."}
     else:
-        result = handler(args, user_key)
+        try:
+            result = handler(args, user_key)
+        except requests.RequestException:
+            logger.exception("Mağazaya ulaşılamadı")
+            result = {"status": False, "message": "Mağazaya şu anda ulaşılamıyor, işlem yapılamadı."}
     return json.dumps(result, ensure_ascii=False)

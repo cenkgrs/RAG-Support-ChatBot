@@ -8,8 +8,8 @@ import { API_URL } from "@/config";
 import { renderMessage } from "@/utils/renderMessage";
 
 const bgColor = ref("#fa4238");
-const header = ref("Evia Home");
-const logo = ref("https://www.eviahome.com.tr/storage/evia300-1.png");
+const header = ref("Canlı Destek");
+const logo = ref("/argedestek-transparent.png");
 
 const userInput = ref("");
 const messages = ref([]);
@@ -25,7 +25,7 @@ onMounted(() => {
 	const params = new URLSearchParams(queryString);
 
 	bgColor.value = params.get("bg") || "#fa4238";
-	header.value = params.get("header") || "Evia Home";
+	header.value = params.get("header") || "Canlı Destek";
 	logo.value = "/argedestek-transparent.png";
 
 	document.addEventListener("change", async (e) => {
