@@ -26,7 +26,13 @@ uvicorn main:app --reload
 Frontend 5173, Backend 8000 port da açılır
 
 # Ayarlar
-`backend/.env.example` dosyasını `backend/.env`, `frontend/.env.example` dosyasını `frontend/.env` olarak kopyala ve `OPENAI_KEY` değerini gir.
+`backend/.env.example` dosyasını `backend/.env`, `frontend/.env.example` dosyasını `frontend/.env` olarak kopyala ve `GEMINI_API_KEY` ya da `OPENAI_KEY` değerini gir. İkisi de varsa Gemini kullanılır.
+
+Her sağlayıcının ürün veritabanı ayrıdır. Dosyası yoksa ya da `backend/data` değiştiyse yeniden oluştur:
+```
+cd backend
+python rag.py
+```
 
 Yayına alırken:
 - `ALLOWED_ORIGINS` (backend): chatbot arayüzünün yayınlandığı adres

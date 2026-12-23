@@ -6,6 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 from fastapi.testclient import TestClient
 from openai import OpenAIError
+from openai.types.chat import ChatCompletionMessage
 from PIL import Image
 
 import main
@@ -21,9 +22,7 @@ class FakeOpenAI:
     def __init__(self, *replies):
         self.replies = [NS(content="arama", tool_calls=None), *replies]
         self.calls = []
-        self.embedding = get_index().items[0]["embedding"]
         self.chat = NS(completions=NS(create=self.create))
-        self.embeddings = NS(create=lambda **kw: NS(data=[NS(embedding=self.embedding)]))
 
     def create(self, **kwargs):
         self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
@@ -35,12 +34,18 @@ def text(content):
 
 
 def tool(name, **args):
-    return NS(content=None, tool_calls=[NS(id="c1", function=NS(name=name, arguments=json.dumps(args)))])
+    return ChatCompletionMessage.model_validate({"role": "assistant", "content": None, "tool_calls": [{
+        "id": "c1",
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(args)},
+        "extra_content": {"google": {"thought_signature": "imza"}},
+    }]})
 
 
 def ask(monkeypatch, *replies, messages=None):
     fake = FakeOpenAI(*replies)
     monkeypatch.setattr(main, "client", fake)
+    monkeypatch.setattr(main, "get_embeddings", lambda texts: [get_index().items[0]["embedding"]])
     body = {"userKey": "u1", "messages": messages or [{"role": "user", "content": "merhaba"}]}
     return api.post("/chat", json=body), fake
 
@@ -58,7 +63,7 @@ def test_search_returns_the_closest_product():
 def test_model_sees_product_ids(monkeypatch):
     res, fake = ask(monkeypatch, text("Merhaba"))
     assert res.json() == {"reply": "Merhaba"}
-    assert f"Ürün ID: {get_index().items[0]['id']}" in fake.calls[1]["messages"][1]["content"]
+    assert f"Ürün ID: {get_index().items[0]['id']}" in fake.calls[1]["messages"][0]["content"]
 
 
 def test_add_to_cart_sends_the_real_product(monkeypatch):
@@ -92,6 +97,13 @@ def test_return_code_reaches_the_model(monkeypatch):
     assert tool_result(fake)["return_code"] == "K-42"
 
 
+def test_tool_call_is_echoed_with_its_signature(monkeypatch):
+    # Gemini imzasız geri gönderilen araç çağrısını 400 ile reddeder
+    _, fake = ask(monkeypatch, tool("add_to_cart", product_id="yok", quantity=1), text("ok"))
+    echoed = fake.calls[-1]["messages"][-2]["tool_calls"][0]
+    assert echoed["extra_content"]["google"]["thought_signature"] == "imza"
+
+
 def test_tool_loop_ends(monkeypatch):
     call = tool("add_to_cart", product_id="yok", quantity=1)
     res, fake = ask(monkeypatch, *[call] * main.MAX_TOOL_ROUNDS, text("Bulamadım"))
@@ -102,7 +114,7 @@ def test_tool_loop_ends(monkeypatch):
 def test_history_is_trimmed(monkeypatch):
     history = [{"role": "user", "content": str(i)} for i in range(50)]
     _, fake = ask(monkeypatch, text("ok"), messages=history)
-    assert [m["content"] for m in fake.calls[1]["messages"][2:]] == [str(i) for i in range(30, 50)]
+    assert [m["content"] for m in fake.calls[1]["messages"][1:]] == [str(i) for i in range(30, 50)]
 
 
 def test_client_cannot_send_system_messages():

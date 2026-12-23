@@ -1,10 +1,9 @@
 import pickle
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 
-DB_PATH = Path(__file__).parent / "evia_vector_db.pkl"
+from llm import DB_PATH
 
 
 class ProductIndex:
@@ -24,5 +23,7 @@ class ProductIndex:
 
 @lru_cache(maxsize=1)
 def get_index():
+    if not DB_PATH.exists():
+        raise RuntimeError(f"{DB_PATH.name} bulunamadı. Önce `python rag.py` çalıştır.")
     with open(DB_PATH, "rb") as f:
         return ProductIndex(pickle.load(f))

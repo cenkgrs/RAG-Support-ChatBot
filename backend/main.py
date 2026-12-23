@@ -8,23 +8,18 @@ import uuid
 from pathlib import Path
 from typing import List, Literal
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from openai import OpenAI, OpenAIError
+from openai import OpenAIError
 from PIL import Image
 from pydantic import BaseModel, Field
 
+from llm import CHAT_MODEL, CHAT_OPTIONS, PROVIDER, client, get_embeddings
 from search import get_index
 from tools import TOOLS, run_tool
 
-# ENV yükle
-load_dotenv()
-
 logger = logging.getLogger("uvicorn.error")
 
-CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4.1-mini")
-EMBEDDING_MODEL = "text-embedding-3-small"  # rag.py ile aynı olmalı
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
@@ -37,8 +32,8 @@ MAX_TOOL_ROUNDS = 3
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 UPLOAD_FOLDER = Path(__file__).parent / "uploads"
 
-# OpenAI istemcisi
-client = OpenAI(api_key=os.getenv("OPENAI_KEY"), timeout=30)
+# Veritabanı eksikse sunucu ilk soruda değil, açılışta hata versin
+get_index()
 
 app = FastAPI()
 
@@ -90,27 +85,27 @@ class UploadRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "products": len(get_index().items)}
+    return {"status": "ok", "provider": PROVIDER, "model": CHAT_MODEL, "products": len(get_index().items)}
 
 
-# "def": OpenAI çağrıları senkron, async olursa tüm sunucuyu bekletir
+# "def": Model çağrıları senkron, async olursa tüm sunucuyu bekletir
 @app.post("/chat")
 def chat_endpoint(req: ChatRequest):
     history = [m.model_dump() for m in req.messages[-MAX_HISTORY:]]
     try:
         return {"reply": answer(history, req.userKey)}
     except OpenAIError:
-        logger.exception("OpenAI isteği başarısız")
+        logger.exception("Model isteği başarısız")
         raise HTTPException(status_code=502, detail="Yanıt oluşturulamadı.")
 
 
 def answer(history, user_key):
     context = retrieve(prep_query(history), top_k=3)
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "system",
             "content": (
+                f"{SYSTEM_PROMPT}\n\n"
                 "Aşağıdaki bilgiler yalnızca yardımcı kaynaktır. "
                 "Cevap verirken kullanıcıya bunlardan bahsetme:\n\n" + "\n\n---\n\n".join(context)
             ),
@@ -122,7 +117,7 @@ def answer(history, user_key):
         response = client.chat.completions.create(
             model=CHAT_MODEL,
             messages=messages,
-            temperature=0,
+            **CHAT_OPTIONS,
             tools=TOOLS,
             # Son turda araç kapalı, böylece mutlaka metin yanıtı gelir
             tool_choice="auto" if round_no < MAX_TOOL_ROUNDS else "none",
@@ -134,14 +129,8 @@ def answer(history, user_key):
         messages.append({
             "role": "assistant",
             "content": msg.content,
-            "tool_calls": [
-                {
-                    "id": call.id,
-                    "type": "function",
-                    "function": {"name": call.function.name, "arguments": call.function.arguments},
-                }
-                for call in msg.tool_calls
-            ],
+            # Çağrı olduğu gibi geri verilir, Gemini içindeki imzayı (extra_content) zorunlu tutar
+            "tool_calls": [call.model_dump(exclude_none=True) for call in msg.tool_calls],
         })
         for call in msg.tool_calls:
             messages.append({
@@ -158,18 +147,13 @@ def prep_query(history):
     response = client.chat.completions.create(
         model=CHAT_MODEL,
         messages=[{"role": "system", "content": SEARCH_PROMPT}, *history],
-        temperature=0,
+        **CHAT_OPTIONS,
     )
     return (response.choices[0].message.content or "").strip() or history[-1]["content"]
 
 
-def get_embedding(text):
-    response = client.embeddings.create(input=text, model=EMBEDDING_MODEL)
-    return response.data[0].embedding
-
-
 def retrieve(query, top_k=3):
-    items = get_index().search(get_embedding(query), top_k)
+    items = get_index().search(get_embeddings([query])[0], top_k)
     # Sepete ekleme aracı bu ID'yi kullanır
     return [f"Ürün ID: {item['id']}\n{item['text']}" for item in items]
 

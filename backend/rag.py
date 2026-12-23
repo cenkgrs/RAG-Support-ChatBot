@@ -1,29 +1,12 @@
-import os
 from pathlib import Path
-from openai import OpenAI
 from docx import Document
-from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 import pickle
 import json
-from dotenv import load_dotenv
-import os
 
-# Env
-load_dotenv()
+from llm import BASE_DIR, DB_PATH, EMBEDDING_MODEL, get_embeddings
 
-# OpenAI client
-client = OpenAI(api_key=os.getenv("OPENAI_KEY"))
-
-# Embedding fonksiyonu
-def get_embedding(text):
-    response = client.embeddings.create(
-        input=text,
-        model="text-embedding-3-small"
-    )
-
-    # Verilen textin embedding değerini np array e ekle
-    return np.array(response.data[0].embedding)
+BATCH_SIZE = 50
 
 # Dökümanları okuma | docx veya jsonl
 def read_docx(file_path):
@@ -63,31 +46,32 @@ def process_documents(folder_path):
         if file.suffix.lower() == ".docx":
             texts = read_docx(file)
             for i, text in enumerate(texts):
-                emb = get_embedding(text)
                 vector_db.append({
                     "id": f"{file.stem}_{i}",
-                    "text": text,
-                    "embedding": emb
+                    "text": text
                 })
         elif file.suffix.lower() == ".jsonl":
             records = read_jsonl(file)
             for rec in records:
-                emb = get_embedding(rec["text"])
-
-                # Her item verisini embedding verisi ile birlikte ekle
                 vector_db.append({
                     "id": rec["id"],
                     "text": rec["text"],
-                    "metadata": rec["metadata"],
-                    "embedding": emb
+                    "metadata": rec["metadata"]
                 })
 
+    # Embedding'leri toplu al ve her kayda ekle
+    for start in range(0, len(vector_db), BATCH_SIZE):
+        batch = vector_db[start:start + BATCH_SIZE]
+        for item, emb in zip(batch, get_embeddings([item["text"] for item in batch]), strict=True):
+            item["embedding"] = np.array(emb, dtype=np.float32)
+
     # Kaydetmek için
-    with open("evia_vector_db.pkl", "wb") as f:
+    with open(DB_PATH, "wb") as f:
         pickle.dump(vector_db, f)
-    print(f"{len(vector_db)} belge parçası işlendi ve embedding kaydedildi.")
+    print(f"{len(vector_db)} belge parçası işlendi ve embedding kaydedildi: {DB_PATH.name} ({EMBEDDING_MODEL})")
     return vector_db
 
 
-# Belgeleri işle
-process_documents("data/")
+if __name__ == "__main__":
+    # Belgeleri işle
+    process_documents(BASE_DIR / "data")
