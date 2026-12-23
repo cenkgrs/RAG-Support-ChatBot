@@ -46,16 +46,7 @@
 									</button>
 								</div>
 								<pre class="overflow-x-auto p-4 text-sm bg-slate-700">
-									<code class="language-bash text-white">
-										&lt;script 
-											src="https://support.argevim.com.tr/widget.js"
-											data-bot-id="ke01mv!*0kf33cs"
-											data-header="Pin Drinks Canlı Destek"
-											data-bg="#153258"
-											data-text="#222"
-											data-logo="https://cdn.pindrinks.com/storage/v2/pin-logo.webp"&gt;
-										&lt;/script&gt;
-									</code>
+									<code class="language-bash text-white">{{ embedCode }}</code>
 								</pre>
 							</div>
 						</div>
@@ -89,12 +80,19 @@ import { ref } from 'vue'
 // reactive state
 const language = ref('JavaScript')
 
-// copy command to clipboard
-const copyCommand = () => {
-	navigator.clipboard.writeText('&lt;script src="http://localhost:5173/widget.js" data-bot-id="123" data-header="Pin Drinks Canlı Destek" data-bg="#153258" data-text="#222" data-logo="https://cdn.pindrinks.com/storage/v2/pin-logo.webp"&gt; &lt;/script&gt;')
-	alert('Command copied!')
-}
+const embedCode = `<script
+  src="${window.location.origin}/widget.js"
+  data-bot-id="ke01mv!*0kf33cs"
+  data-header="Pin Drinks Canlı Destek"
+  data-bg="#153258"
+  data-text="#222"
+  data-logo="https://cdn.pindrinks.com/storage/v2/pin-logo.webp"><\/script>`
 
+// copy command to clipboard
+const copyCommand = async () => {
+	await navigator.clipboard.writeText(embedCode)
+	alert('Kod kopyalandı!')
+}
 
 </script>
 

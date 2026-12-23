@@ -77,3 +77,10 @@ coverage.xml
 
 # Migrations (optional)
 alembic/versions/*.pyc
+
+# Kullanıcı yüklemeleri
+uploads/
+
+# Mağazadan üretilen veri: crawlstore.py ve rag.py
+data/store.jsonl
+store_vector_db.*.pkl
