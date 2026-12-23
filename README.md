@@ -24,3 +24,24 @@ pip install -r requirements.txt
 uvicorn main:app --reload
 
 Frontend 5173, Backend 8000 port da açılır
+
+# Ayarlar
+`backend/.env.example` dosyasını `backend/.env`, `frontend/.env.example` dosyasını `frontend/.env` olarak kopyala ve `OPENAI_KEY` değerini gir.
+
+Yayına alırken:
+- `ALLOWED_ORIGINS` (backend): chatbot arayüzünün yayınlandığı adres
+- `VITE_API_URL` (frontend): backend adresi, `npm run build` öncesinde verilmeli
+
+# Siteye ekleme
+Widget'ı göstermek istediğin sayfaya ekle, sohbet otomatik olarak script'in yüklendiği adresten açılır:
+
+```html
+<script src="https://CHATBOT-ADRESI/widget.js" data-header="Canlı Destek" data-bg="#153258"></script>
+```
+
+# Testler
+```
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```

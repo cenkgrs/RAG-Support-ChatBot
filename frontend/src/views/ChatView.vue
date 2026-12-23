@@ -2,10 +2,10 @@
 
 import '../assets/main.css'
 
-import { ref, onMounted, defineProps } from "vue";
+import { ref, onMounted } from "vue";
 import axios from "axios";
-import { marked } from "marked";
-const props = defineProps({ text: String });
+import { API_URL } from "@/config";
+import { renderMessage } from "@/utils/renderMessage";
 
 const bgColor = ref("#fa4238");
 const header = ref("Evia Home");
@@ -36,89 +36,39 @@ onMounted(() => {
 
 });
 
-marked.setOptions({ gfm: false })
-
-const sendMessage = async () => {
-	if (!userInput.value.trim()) return;
-
-	const userMsg = { role: "user", content: userInput.value };
-	userInput.value = "";
-
-	messages.value.push(userMsg);
-
-	toggleTyping();
-
+// Geçmiş ham Markdown olarak tutulur, HTML'e yalnızca gösterirken çevrilir
+const askBot = async (content) => {
+	messages.value.push({ role: "user", content });
+	isTyping.value = true;
 	scrollToMessage();
 
 	try {
-		const res = await axios.post("http://localhost:8000/chat", {
+		const res = await axios.post(`${API_URL}/chat`, {
 			userKey: userKey,
-			messages: [...messages.value],
+			messages: messages.value
+				.filter((m) => !m.failed)
+				.slice(-20)
+				.map(({ role, content }) => ({ role, content })),
 		});
-
-		const botMsg = formatBotMessage(res.data.reply);
-
-		messages.value.push(botMsg);
+		messages.value.push({ role: "assistant", content: res.data.reply });
 	} catch (err) {
 		messages.value.push({
 			role: "assistant",
-			content: "Sunucuya bağlanırken hata oluştu.",
+			content: "Şu anda yanıt veremiyorum. Lütfen biraz sonra tekrar deneyin.",
+			failed: true,
 		});
 	}
 
-	toggleTyping();
-
+	isTyping.value = false;
 	scrollToMessage();
-
 };
 
-const formatBotMessage = (botMessage) => {
-    const inputTag = `<input type="file" id="chatUpload" accept="image/*">`;
-    const placeholder = "___CHAT_UPLOAD_INPUT___";
-
-    let tempMessage = botMessage.replace(inputTag, placeholder);
-
-    // Markdown resimleri ![Alt](URL) → <img>
-    const markdownImageRegex = /!\[([^\]]*?)\]\((https?:\/\/[^\s)]+)\)/g;
-    tempMessage = tempMessage.replace(markdownImageRegex, (match, alt, url) => {
-        return `<img src="${url}" alt="${alt || 'image'}" />`;
-    });
-
-    // Markdown linkleri [Text](URL) → <a>
-    const markdownLinkRegex = /\[([^\]]*?)\]\((https?:\/\/[^\s)]+)\)/g;
-    tempMessage = tempMessage.replace(markdownLinkRegex, (match, text, url) => {
-        const linkText = text.trim() ? text : "Ürün Linki";
-        return `<a href="${url}" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
-    });
-
-    // Normal URL'leri <a> tag'ine çevir (resim olmayanlar)
-    const urlRegex = /(?<!href="|src=")(https?:\/\/[^\s<]+)/g;
-    tempMessage = tempMessage.replace(urlRegex, (match) => {
-        if (match.match(/\.(webp|png|jpg|jpeg)$/i)) {
-            return `<img src="${match}" alt="image" />`;
-        }
-        return `<a href="${match}" target="_blank" rel="noopener noreferrer">${match}</a>`;
-    });
-
-    // Satır sonlarını <br> ile değiştir ve başlıkları temizle
-	tempMessage = tempMessage
-		.replace(/\n/g, "<br>")       // \n → <br>
-		.replace(/###/g, "")          // başlıkları temizle
-		.replace(/---/g, "")          // --- temizle
-		.replace(/(<br>\s*){3,}/g, "<br><br>") // üst üste 2+ <br> → 1 <br>
-		.replace(/(<br>\s*)+(?=<img[^>]*>)/gi, "")
-		.replace(/(?<=<img[^>]*>)(\s*<br>)+/gi, "");
-
-    // Input tag’ini geri ekle
-    tempMessage = tempMessage.replace(placeholder, inputTag);
-
-    return { role: "assistant", content: '<span>'+ tempMessage +'</span>' };
+const sendMessage = () => {
+	const content = userInput.value.trim();
+	if (!content || isTyping.value) return;
+	userInput.value = "";
+	return askBot(content);
 };
-
-
-const toggleTyping = () => {
-	isTyping.value = !isTyping.value;
-}
 
 const scrollToMessage = () => {
 	setTimeout(function () {
@@ -137,38 +87,20 @@ const closeWidget = () => {
 const handleImageUploadFromChat = async (file) => {
 	if (!file) return;
 
-	const base64 = await toBase64(file);
-
-	// backend'e yükle
-	const res = await axios.post("http://localhost:8000/upload-image", {
-		userKey: userKey,
-		image: base64
-	});
-
-	const imageUrl = res.data.url;
-
-	const userMsg = { role: "user", content: imageUrl };
-
-	messages.value.push(userMsg);
-
 	try {
-		const res = await axios.post("http://localhost:8000/chat", {
+		const res = await axios.post(`${API_URL}/upload-image`, {
 			userKey: userKey,
-			messages: [...messages.value],
+			image: await toBase64(file),
 		});
-
-		const botMsg = formatBotMessage(res.data.reply);
-
-		messages.value.push(botMsg);
+		await askBot(res.data.url);
 	} catch (err) {
 		messages.value.push({
 			role: "assistant",
-			content: "Sunucuya bağlanırken hata oluştu.",
+			content: "Resim yüklenemedi. Lütfen 5 MB'tan küçük bir PNG, JPG veya WEBP deneyin.",
+			failed: true,
 		});
+		scrollToMessage();
 	}
-
-	scrollToMessage()
-	
 };
 
 function toBase64(file) {
@@ -195,10 +127,9 @@ function toBase64(file) {
 
 		<div class="messages">
 			<div v-for="(msg, index) in messages" :key="index" :class="['message', msg.role]">
-				<div class="bubble"
-					:style="msg.role == 'user' ? { backgroundColor: bgColor, boxShadow: '0 0 1px 1px ' + bgColor } : ''"
-					v-html="marked(msg.content)">
-				</div>
+				<div v-if="msg.role === 'user'" class="bubble"
+					:style="{ backgroundColor: bgColor, boxShadow: '0 0 1px 1px ' + bgColor }">{{ msg.content }}</div>
+				<div v-else class="bubble" v-html="renderMessage(msg.content)"></div>
 			</div>
 
 			<div v-if="isTyping" class="assistant message fade-in">
@@ -214,8 +145,8 @@ function toBase64(file) {
 		</div>
 
 		<div class="composer-inner">
-			<input v-model="userInput" @keyup.enter="sendMessage" placeholder="Mesajınızı yazın..." />
-			<button class="send" :style="{ backgroundColor: bgColor }" @click="sendMessage">Gönder</button>
+			<input v-model="userInput" @keyup.enter="sendMessage" maxlength="2000" placeholder="Mesajınızı yazın..." />
+			<button class="send" :style="{ backgroundColor: bgColor }" :disabled="isTyping" @click="sendMessage">Gönder</button>
 		</div>
 	</div>
 </template>

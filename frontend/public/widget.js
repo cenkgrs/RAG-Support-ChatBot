@@ -1,9 +1,11 @@
 (function () {
     const script = document.currentScript;
+    // Widget hangi adresten yüklendiyse sohbet de oradan açılır
+    const origin = new URL(script.src).origin;
     const bg = script.dataset.bg || "#ffffff";
     const header = script.dataset.header || "Sohbet Et";
-    const botId = script.dataset.botId;
-    const logo = script.dataset.logo;
+    const botId = script.dataset.botId || "";
+    const logo = script.dataset.logo || "";
 
     // Chat container oluştur
     const container = document.createElement("div");
@@ -16,7 +18,6 @@
     container.style.minHeight = "60vh";
     container.style.border = "none";
     container.style.display = "none";
-    container.style.display = "rgba(255, 255, 255, 0.9)";
     container.style.backdropFilter = "blur(15px)";
     container.style.borderRadius = "20px";
     container.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.15)";
@@ -29,7 +30,7 @@
 
     // iframe oluştur
     const iframe = document.createElement("iframe");
-    iframe.src = `http://localhost:5173/chat.html?bot=${botId}&bg=${encodeURIComponent(bg)}&header=${encodeURIComponent(header)}&logo=${encodeURIComponent(logo)}`;
+    iframe.src = `${origin}/chat?bot=${encodeURIComponent(botId)}&bg=${encodeURIComponent(bg)}&header=${encodeURIComponent(header)}&logo=${encodeURIComponent(logo)}`;
     iframe.style.width = "100%";
     iframe.style.height = "65vh";
     iframe.style.border = "none";
@@ -38,7 +39,7 @@
 
     // Chat aç/kapa butonu
     const toggleBtn = document.createElement("button");
-    toggleBtn.innerHTML = "<img src='http://localhost:5173/argedestek.png'/>";
+    toggleBtn.innerHTML = `<img src='${origin}/argedestek.png' alt='Sohbeti aç' style='width:100%'/>`;
     toggleBtn.style.position = "fixed";
     toggleBtn.style.bottom = "20px";
     toggleBtn.style.right = "20px";
@@ -62,7 +63,7 @@
     document.body.appendChild(container);
 
     window.addEventListener('message', (event) => {
-        if (event.data.type === 'CLOSE_CHAT_WIDGET') {
+        if (event.source === iframe.contentWindow && event.data?.type === 'CLOSE_CHAT_WIDGET') {
             container.style.display = 'none';
             toggleBtn.style.display = "block";
         }
